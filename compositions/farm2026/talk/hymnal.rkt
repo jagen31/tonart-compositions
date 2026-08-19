@@ -216,11 +216,26 @@
        (define r (lookup-hymn h (syntax-e #'n)))
        (define melody-cell (row-cell r 'melody))
        (define lyrics-cell (row-cell r 'lyrics))
+       ;; A `voice@` wrapping the `hymn-number` tags the number, not the
+       ;; notes: those live inside the `music` embedding this rewriter
+       ;; builds, and a coordinate outside an embedding never reaches the
+       ;; exprs inside it.  So read that voice here and re-apply it
+       ;; *inside* the music, where it does land on the notes -- then a
+       ;; caller's `(voice@ [main] (hymn-number 3))` genuinely puts the
+       ;; tune in `main` (and `(voice@ [main] …)` rewrites, channel
+       ;; assignment, staff selection, all reach it).  No `voice@`
+       ;; around the number leaves the tune voiceless, as before.
+       (define caller-voice (context-ref (get-id-ctxt h) #'voice))
        ;; The melody cell already holds notes -- either a MusicXML tune
        ;; or a degrees/rhythm pair followed by `rebuild` -- so it is
        ;; spliced straight in with the lyrics beside it.
        (syntax-parse #`(#,melody-cell #,lyrics-cell)
          [(({~literal music} mel ...) ({~literal music} lyr ...))
+          #:with the-music
+                 (if caller-voice
+                     (syntax-parse caller-voice
+                       [(_ vn) #'(music (voice@ [vn] mel ... lyr ...))])
+                     #'(music mel ... lyr ...))
           (qq-art h
             (ix--
              (text #,(format "~a. ~a" (cell-value (row-cell r 'number))
@@ -229,7 +244,7 @@
              (text #,(format "~a / ~a"
                              (cell-value (row-cell r 'author))
                              (cell-value (row-cell r 'composer))))
-             (music mel ... lyr ...)))])])))
+             the-music))])])))
 
 ;; -------------------------------------------------------------------
 ;; a standalone preview of the whole book

@@ -59,6 +59,7 @@
 (define-art program-prelude
   (@ [(art-section prelude)]
      (ix--
+      (bg "goldenrod")
       (art-title "Prelude")
       (script
        (line Presenter "Welcome to my Art demo!"))
@@ -68,7 +69,6 @@
   (@ [(art-section opening-hymn)]
      (ix--
       (art-title "Opening Hymn")
-      (bg "goldenrod")
       (script
        (line Presenter "Hello everyone.")
        (line Audience "Hello <Presenter>.")
@@ -88,10 +88,10 @@
   (@ [(art-section finale)]
      (ix--
       (art-title "Finale — Everybody Dance!")
-      (bg "goldenrod")
+
       (script
-       (line Presenter "And now, the grand finale! On your feet — follow the dancers: rest, arms out, arms UP!")
-       (stage-direction "the troupe leads the whole porch in the dance"))
+       (line Presenter "And now, the grand finale!")
+       (stage-direction "the audience dances"))
       (music
        (key d 0 major)
        (voice@ (main)
@@ -116,6 +116,7 @@
   (@ [(art-section slides)]
      (ix--
       (art-title "Talk")
+      (bg "goldenrod")
       (resource slides))))
 
 (define-art program
@@ -144,6 +145,12 @@
   ;; cd's into scribble-resources to compile.
   (rewrite-in-music
    (arm-diagrams->images "resources"))
+  (@ [(art-section prelude)]
+     (rewrite-in-music
+      (voice-order one two three four)
+      
+      (voice@ [four] (clef bass))
+      (dilate 1/4)))
 )
 
 ;; Strudel-only: tag every note with a synth voice.  The colors would
@@ -164,17 +171,26 @@
 ;; for now.
 (define-art program-chuck
   program
+  
   (hymn-number->score)
   (resource->contents)
+  
   (rewrite-in-music
    (voice@ [bass] (clef bass)))
   (@ [(art-section opening-hymn)]
      (rewrite-in-music
       farm-bass
+      (voice@ [main] (channel 1))
+      (voice@ [bass] (channel 9))
       (dilate 3/2)))
-  (channel 1)
-  (voice@ [main] (channel 1))
-  (voice@ [bass] (channel 9)))
+  ;; Voice three's channels now come from the score itself (staff text
+  ;; -> `set (channel …)`, expanded in prelude.rkt), so only the other
+  ;; prelude voices are assigned here.
+  (@ [(art-section prelude)]
+     (rewrite-in-music
+      (voice@ [one] (channel 1))
+      (voice@ [two] (channel 2))
+      (voice@ [four] (channel 9)))))
 
 ;; Naming `program` first is how you build on it.  An override replaces
 ;; the base rather than adding to it, so a `program-scribble` that did
