@@ -1,0 +1,25 @@
+        samples({
+'sax': 'sax/000_notes121a.wav',
+'moog': { 'g3': 'moog/005_Mighty%20Moog%20G3.wav' },
+}, 'github:tidalcycles/dirt-samples');
+
+register('humanize', (amt, pat) => {
+  const amtC = clamp(amt, 0, 1);
+  return pat.withHaps((haps) => {
+    return haps.map((hap) => {
+      const offset = 0.1 * amtC * (2 * Math.random() - 1);
+      return hap.withSpan((span) => span.withTime(t => t + offset));
+    })
+  }).withValue((v) => ({ ...v, velocity: (v.velocity ?? 1) + 0.5 * amtC * (2 * Math.random() - 1) }));
+});
+let _main = stack(timecat([0, silence], [2, note("b4").s("sax")], [14, silence]).fast(16 / 16),
+timecat([2, silence], [2, note("e4").s("sax")], [12, silence]).fast(16 / 16),
+timecat([4, silence], [3/2, note("c5").s("sax")], [21/2, silence]).fast(16 / 16),
+timecat([11/2, silence], [1/2, note("b4").s("sax")], [10, silence]).fast(16 / 16),
+timecat([6, silence], [3/2, note("a4").s("sax")], [17/2, silence]).fast(16 / 16),
+timecat([15/2, silence], [1/2, note("g4").s("sax")], [8, silence]).fast(16 / 16),
+timecat([8, silence], [1, note("f#4").s("sax")], [7, silence]).fast(16 / 16),
+timecat([9, silence], [1, note("d4").s("sax")], [6, silence]).fast(16 / 16),
+timecat([10, silence], [3/2, note("d5").s("sax")], [9/2, silence]).fast(16 / 16),
+timecat([23/2, silence], [1/2, note("c5").s("sax")], [4, silence]).fast(16 / 16),
+timecat([12, silence], [4, note("b4").s("sax")], [0, silence]).fast(16 / 16)).slow(16)

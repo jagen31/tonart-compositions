@@ -202,6 +202,19 @@
       (name@ |\| (music (@ [(instant 0) (switch #t)] reg3)))
       (name@ |'| (music (@ [(instant 0) (switch #t)] reg4)))
 
+      (name@ |1| (music (@ [(instant 0) (switch #t)] grand-choeur)))
+      (name@ |2| (music (@ [(instant 0) (switch #t)] cavaille-coll-fonds)))
+      (name@ |3| (music (@ [(instant 0) (switch #t)] under-the-sea)))
+      (name@ |4| (music (@ [(instant 0) (switch #t)] symphonic-cantilena)))
+      (name@ |5| (music (@ [(instant 0) (switch #t)] fonds-et-hautbois)))
+      (name@ |6| (music (@ [(instant 0) (switch #t)] cromorne-en-taille)))
+      (name@ |7| (music (@ [(instant 0) (switch #t)] mystical-carillon)))
+      (name@ |8| (music (@ [(instant 0) (switch #t)] orchestral-oboe-celeste)))
+      (name@ |9| (music (@ [(instant 0) (switch #t)] gothic-scherzo)))
+      (name@ |0| (music (@ [(instant 0) (switch #t)] synthetic-vox-humana)))
+      (name@ |=| (music (@ [(instant 0) (switch #t)] tierce-en-taille-duo)))
+
+
 
       ;; crescendos/decrescendos
       
@@ -226,10 +239,10 @@
       ;;;;;; crescendo
       (name@ + 
         (music
-          (@ [(instant 0) (switch #t)] (registration+ [I flute] [II cor-de-nuit] [III bourdon] [Aux III/II]))
+          (@ [(instant 0) (switch #t)] (registration+ [I bourdon] [II cor-de-nuit] [III bourdon] [Aux III/II]))
           (@ [(instant 4) (switch #t)] (registration+ [I harm-flute] [III flute]))
           (@ [(instant 8) (switch #t)] (registration+ [I flute-4] [III flute-4]))
-          (@ [(instant 12) (switch #t)] (registration+ [I flute-16] [II flute-2] [Aux II/I]))))
+          (@ [(instant 12) (switch #t)] (registration+ [I flute-16] [II doublette] [Aux II/I]))))
 
       ;;;;;; decrescendo
       (name@ -
@@ -237,10 +250,10 @@
 
           (@ [(instant 4) (switch #t)] (registration+  [Aux II/I III/II]))
 
-          (@ [(instant 16) (switch #f)] (registration+ [I flute] [II cor-de-nuit] [III bourdon] [Aux III/II]))
+          (@ [(instant 16) (switch #f)] (registration+ [I bourdon] [II cor-de-nuit] [III bourdon] [Aux III/II]))
           (@ [(instant 12) (switch #f)] (registration+ [I harm-flute] [III flute]))
           (@ [(instant 8) (switch #f)] (registration+  [I flute-16] [III flute-4] [I flute-4] [Aux II/I]))
-          (@ [(instant 4) (switch #f)] (registration+  [II flute-2]))))
+          (@ [(instant 4) (switch #f)] (registration+  [II doublette]))))
 
       ;;;; through the reeds
       ;;;;;; crescendo

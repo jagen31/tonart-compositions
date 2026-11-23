@@ -1,0 +1,6 @@
+% \TonartRule{arg} draws a heavy full-width horizontal rule, then
+% discards its (empty) paragraph argument, so scribble can attach it as
+% an ordinary paragraph-style command (the paragraph's empty content
+% goes into #1 and is dropped).  Used to bracket an embedded
+% sub-programme with a thick black line above and below.
+\providecommand{\TonartRule}[1]{\par\noindent\rule{\linewidth}{2pt}\par#1}

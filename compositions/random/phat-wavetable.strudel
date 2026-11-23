@@ -1,0 +1,89 @@
+// =====================================================================
+// phat wavetable patch — paste into strudel.cc (or open in the REPL)
+//
+// the bass is a stack of detuned AKWF wavetable voices + a pure sine
+// sub, with a moving wavetable scan (loopBegin/loopEnd), an LFO'd
+// resonant low-pass for the "wow", soft clipping for grit, a short
+// room + slap delay for width, and gain ducking against the kick so
+// it pumps like a sidechain.
+// =====================================================================
+
+samples('bubo:waveforms'); // loads the 1000+ AKWF wavetables (wt_*)
+
+setcpm(120 / 4); // 120 bpm, 4-step bar
+
+// ---------- the patch ---------------------------------------------------
+// `phat` wraps any note pattern in the phat-bass voice stack.
+const phat = (pat) => stack(
+  // left voice — slightly detuned down, scanning wavetables 1..6
+  pat.s("wt_flute").n("<1 2 3 4 5 6>/4")
+     .detune(-0.14).pan(0.2),
+
+  // right voice — slightly detuned up, scanning different wavetables
+  pat.s("wt_oboe").n("<2 4 6 8>/4")
+     .detune(0.14).pan(0.8),
+
+  // center voice — the "spine" of the patch, no detune
+  pat.s("wt_violin").n("<3 5 7>/4")
+     .pan(0.5).gain(0.85),
+
+  // top shimmer — same notes one octave up, low gain, brighter filter
+  pat.add(note(12)).s("wt_flute").n("<7 9 11 13>/2")
+     .gain(0.3).cutoff(5000),
+
+  // sub — pure sine an octave down, this is what makes it actually fat
+  pat.sub(note(12)).s("sine").gain(1.1),
+)
+// wavetable scan: slowly sweep the loop window across each cycle so
+// the timbre evolves even when the same note is held.
+.loopBegin(sine.range(0, 0.45).slow(8))
+.loopEnd  (sine.range(0.55, 1).slow(8))
+
+// the "wow" — LFO'd resonant low-pass, plus per-note envelope.
+.cutoff(sine.range(420, 3200).slow(6))
+.resonance(16)
+.lpenv(perlin.range(2, 5).slow(4))
+.lpattack(0.005).lpdecay(0.22).lpsustain(0.35).lprelease(0.25)
+
+// grit
+.shape(0.38)   // soft clip / waveshaper
+.coarse(1)     // very subtle bit reduction
+
+// width + space
+.phaser(0.4).phaserdepth(0.7)
+.delay("<0 0.22 0.3>").delaytime(0.375).delayfeedback(0.42)
+.room(0.55).roomsize(0.9).rlp(2200)
+
+// glue
+.compressor("-22:5:0.005:0.12:6");
+
+// ---------- drums (also feed the "sidechain" duck below) ---------------
+const kickPat = "bd*4";
+const drums = stack(
+  s(kickPat).bank("RolandTR909").gain(1.05).shape(0.2),
+  s("~ cp ~ cp").bank("RolandTR909").gain(0.7).room(0.3),
+  s("hh*8").bank("RolandTR909").gain(0.35).pan(sine.range(0.3, 0.7).fast(2)),
+);
+
+// fake sidechain: a half-second pump synced to the kick.  multiply
+// the bass output by this and it ducks every downbeat.
+const duck = "<0 1>*4".seg(16)
+  .fmap(v => 1 - v)               // start at 0, climb back to 1
+  .seg(16);                       // smooth-ish ramp
+
+// ---------- play ------------------------------------------------------
+$: drums;
+
+$: phat(
+     note("<f1 ab1 eb2 c2 f1 db2 bb1 g1>")
+       .struct("1 ~ 1 1 ~ 1 ~ 1")  // groove
+   )
+   .gain(duck.range(0.55, 1));      // pump
+
+// ---------- live tweaks ------------------------------------------------
+// try one at a time in the REPL while it's playing:
+//   .vib(4).vibmod(0.25)               // add vibrato
+//   .s("wt_oboe")                      // swap the wavetable bank
+//   .n("<1 200 500 900>/2")            // jump to wildly different tables
+//   .loopBegin(saw.range(0,1).slow(16))// constant forward scan
+//   .fm(3).fmh("<1 1.5 2>")            // bonus FM on top

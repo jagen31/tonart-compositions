@@ -140,7 +140,8 @@
 ;; slides
 ;;
 ;; A `'slide` event carries a `#lang slideshow` module body.  We write
-;; it out and open it with the slideshow app in a window, replacing any
+;; it out and open it with the slideshow app full screen (slideshow's
+;; default when no `--size` / `--keep-titlebar` is given), replacing any
 ;; deck already up so the screen tracks the timeline.  The process is
 ;; async -- playback keeps going underneath while the slides are shown.
 ;; ---------------------------------------------------------------------------
@@ -163,8 +164,7 @@
       (lambda (p)
         (displayln "#lang slideshow" p)
         (for ([d (in-list body)]) (writeln d p))))
-    (define res (process* SLIDESHOW "--size" "800" "600" "--keep-titlebar"
-                          (path->string tmp)))
+    (define res (process* SLIDESHOW (path->string tmp)))
     (set-box! current-slideshow (list-ref res 4))))
 
 ;; Block until the open slideshow closes -- i.e. the presenter clicks to

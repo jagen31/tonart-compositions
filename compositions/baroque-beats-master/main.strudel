@@ -1,0 +1,700 @@
+// ═════════════════════════════════════════════════════
+//   BAROQUE BEATS MASTER
+//   ────────────────────
+//   wavetable presets that sound vaguely 17th-c. but
+//   sit inside a modern four-on-the-floor production.
+//   no saws.  every voice is a wt_* single-cycle from
+//   VCSL, treated as a synth oscillator (long .loop(1),
+//   real ADSR + lpenv) so it'll hold any pitch.
+//
+//   each preset is `(pat) => …` — pipe a `note(...)`:
+//     note("c4 e4 g4").pipe(harpsichord_pluck)
+// ═════════════════════════════════════════════════════
+
+await initHydra();
+setcpm(120);
+
+// Axis-aligned rectangle source for hydra: white inside a
+// centered rect of width `w` × height `h` (canvas units 0..1),
+// black elsewhere.  Hydra's own `shape(4, …)` is a diamond,
+// which would nip the corners off a letterbox mask — so we
+// register a real rect here before using it below.
+setFunction({
+  name: 'rect',
+  type: 'src',
+  inputs: [
+    { type: 'float', name: 'w', default: 1 },
+    { type: 'float', name: 'h', default: 1 },
+  ],
+  glsl: 'vec2 _d = abs(_st - 0.5) - vec2(w, h) * 0.5; return vec4(vec3(step(max(_d.x, _d.y), 0.0)), 1.0);',
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// BEGIN AUTOGEN — scrollXClamp + guitarHero + bbm_dance.
+// Regenerate via `racket gen-dance.rkt` (from
+// compositions/baroque-beats-master/) after editing bbm.rkt's
+// choreography — that also rewrites the strip PNGs in
+// ~/git/strudel/website/public/img/dance/arm-strip-bbm-*.png.
+// Do not hand-edit this block; anything you change here will be
+// overwritten on the next regen.
+
+// scrollXClamp — like hydra's built-in scrollX, but clamps the
+// resulting uv to [0, 1] instead of wrapping (mod 1).  Crucial for
+// the guitarHero parade: when we shrink each pose with `.scale(<1)`
+// or shift it past the canvas edge with `.scrollX(...)`, hydra's
+// default GL_REPEAT sampling tiles the pose across the entire
+// canvas; clamping the uv instead samples the source's EDGE pixels
+// for everything outside [0,1], which (since our sprite cells have
+// transparent borders) renders as transparent — exactly the "image
+// is just gone here" behaviour we want for off-screen poses.
+setFunction({
+  name: 'scrollXClamp',
+  type: 'coord',
+  inputs: [
+    { type: 'float', name: 'offsetX', default: 0 },
+    { type: 'float', name: 'speed',   default: 0 },
+  ],
+  glsl: 'return clamp(_st + vec2(offsetX + time * speed, 0.0), 0.0, 1.0);',
+});
+
+// guitarHero — Hydra scrolling-pose display, like Guitar Hero.
+//
+// Single-layer pipeline: caller pre-renders a "playback strip" PNG
+// for the section (see `render-section-strip!` in
+// program-strudel.rkt) and loads the appropriate variant into s0
+// based on `opts.mode`.  We build one hydra graph:
+//
+//     bg
+//       .layer(src(s0).scrollX(...).scale(1, stripCells/vis, cellHeight)
+//                                  .mask(rect(1, cellHeight)))
+//       .layer(bar)
+//
+// — one src(s0), one .layer (plus the bar), regardless of frame
+// count.  (Previously we layered one src(s0) per frame, which
+// blew up the GLSL shader for long dances.)
+//
+// TWO MODES:
+//   'rhythm'  (default — paired with the rhythm-mode strip, which
+//             paints poses at their actual onset position):
+//             Constant scroll rate.  The strip is `cycle` POSE-SIZE
+//             cells wide; we just slide it so canvas X = barX
+//             samples source uv.x = phase/cycle.  Fast rhythms
+//             pack closely together visually; slow rhythms leave
+//             empty space between poses.  This is the cadence-
+//             faithful Guitar Hero feel — what the chart "looks
+//             like" matches what the rhythm IS.
+//
+//   'uniform' (paired with the uniform-mode strip, one cell per
+//             frame at uniform spacing):
+//             Variable scroll rate.  We interpolate the strip's
+//             scroll position PIECEWISE-LINEARLY through `onsets`,
+//             so pose i is centered on the bar at phase = onsets[i]
+//             exactly; over [onsets[i], onsets[i+1]] the scroll
+//             advances ONE cell (taking longer for big rhythms,
+//             shorter for fast rhythms).  All poses get the same
+//             on-screen footprint; the music's rhythm shows up
+//             purely as varying scroll speed.
+//
+//   opts = {
+//     mode:       'rhythm' (default) or 'uniform' — see above.
+//     cycle:      REQUIRED — total dance length in beats; phase
+//                 wraps modulo this.
+//     onsets:     REQUIRED — array of length N+1: the start beat
+//                 of each frame followed by `cycle` as the closing
+//                 endpoint.  Used to position the strip's cell
+//                 widths in 'rhythm' mode and to interpolate the
+//                 scroll in 'uniform' mode.
+//     vis:        number of poses (or beats — see mode) visible
+//                 across the canvas width (default 4).
+//     cellHeight: canvas-units tall to render each pose (default
+//                 0.5 — half canvas).  Independent of `vis`; the
+//                 strip is stretched anisotropically.
+//     barX:       SCROLL ANCHOR position in canvas coords 0..1
+//                 (default 0.2).  This is the canvas-x where
+//                 frame N's center lands at phase N — i.e.
+//                 where the dudes "play" — and so it determines
+//                 the dudes' absolute canvas positions over
+//                 time.  Changing this slides the entire
+//                 scrolling plot (both bar and dudes) together,
+//                 since the dudes are aligned RELATIVE to the
+//                 anchor.  To move just the visible yellow line
+//                 without shifting the dudes, use `barDrawX`
+//                 below.  Larger barX = more "history" room
+//                 left of the anchor; smaller = longer
+//                 anticipation runway right of it.
+//     barDrawX:   where to actually DRAW the yellow bar line
+//                 (canvas coords 0..1, defaults to `barX`).
+//                 The yellow line is purely decorative — moving
+//                 it doesn't reflow any of the dance timing or
+//                 dude positions, it just relocates the visible
+//                 indicator.  Useful when you like where the
+//                 dudes are landing but want the line nudged
+//                 over for visual taste.
+//     bg:         a hydra source for the background (default
+//                 solid(0, 0, 0)).
+//     hold:       number of cycles to wait before the dance is
+//                 "due" at the bar (default 0).  The strip
+//                 still scrolls continuously underneath — but
+//                 a reveal mask, anchored at canvas right and
+//                 following frame 0's canvas position leftward,
+//                 hides the parade until frame 0 reaches the
+//                 bar at strudel-time `hold`.  The caller is
+//                 responsible for making the music start at
+//                 strudel-time `hold` too (e.g. via `.late(hold)`
+//                 on the music pattern); otherwise the dance
+//                 and music will be misaligned.  Negative
+//                 values are clamped to 0.
+//     phaseOffset: number of beats to shift the dance phase by
+//                 (default 0).  Useful for nudging the dance
+//                 left/right if there's a one-cell off-by-one
+//                 you want to dial out manually.  Positive
+//                 shifts the parade so a LATER frame lands on
+//                 the bar at phase 0; negative the opposite.
+//     revealPad:  extra canvas units to push the reveal's left
+//                 edge LEFT of frame 0's center (default
+//                 `1.5/vis`).  Dudes are `1/vis` canvas wide
+//                 and spaced `1/vis` apart, so the safe (non-
+//                 chopping) curtain positions sit between
+//                 dudes — at offsets of `0.5/vis`, `1.5/vis`,
+//                 `2.5/vis`, ...  ANY other value puts the
+//                 curtain through the middle of some dude, who
+//                 then appears bisected.  The default
+//                 `1.5/vis` lands the curtain at frame -1's
+//                 left edge (= cleanly between frame -2 and
+//                 frame -1, the trailing wrap-around dudes from
+//                 the previous loop), revealing frame 0 AND
+//                 the most-recent wrap dude in full.  Use
+//                 `0.5/vis` for a tighter reveal that hides all
+//                 wrap dudes; `2.5/vis` to expose another wrap
+//                 dude.  Only affects scenes with `hold > 0`.
+//     timeFn:     () => time in beats; default `getTime()`,
+//                 strudel's scheduler position (already in cycles,
+//                 so 1 cycle = 1 beat once the music is
+//                 .slow(totalBeats)-locked).
+//   }
+//
+// Returns a hydra render node — caller is responsible for `.out()`.
+//
+// Geometry derivation (hydra's `scale(a, x, y)` maps a SOURCE uv
+// span of `w` to a CANVAS uv span of `w * (a * axis-mult)` — i.e.
+// the scale factor is the canvas-units-per-source-unit ratio):
+//   * Horizontal: a 1-cell span on the strip is 1/stripCells of
+//     source-x.  We want that to appear as 1/vis canvas wide, so
+//     (1/stripCells) × scale_x = 1/vis ⇒ scale_x = stripCells/vis.
+//     stripCells = cycle in 'rhythm' mode (one cell per beat),
+//                = N      in 'uniform' mode (one cell per frame).
+//   * Vertical:   the strip's full source-y span 1 should map to
+//     `cellHeight` on canvas, so scale_y = cellHeight.  Easy sign
+//     error: scale_y = 1/cellHeight instead shrinks the visible
+//     source-y to a thin band and GL_REPEATs the strip vertically.
+//
+// Scroll: hydra's chain `src(s0).scrollX(s).scale(1, sx, sy)` first
+// remaps canvas uv → source uv via scale, then offsets source.x
+// by `s`.  We want canvas X = barX to sample the per-phase target
+// source uv.x:
+//   s = targetSrcX - 0.5 - (barX - 0.5)/scale_x
+//
+// Using plain scrollX (not scrollXClamp) lets hydra wrap the strip
+// in x via GL_REPEAT, so the END of the strip naturally appears to
+// the LEFT of the start as `phase` crosses `cycle` — seamless loop.
+//
+// The strip ALSO wraps vertically because scale_y < 1 pushes
+// source-y outside [0,1] for any canvas y outside the central
+// cellHeight-tall band.  We mask with a centered `rect(1,
+// cellHeight)` so only that band is opaque; the bg shows through
+// above and below.
+window.guitarHero = function guitarHero(opts) {
+  opts = opts || {};
+  const mode       = opts.mode        || 'rhythm';
+  const cycle      = (opts.cycle      != null) ? opts.cycle      : 1;
+  const onsets     = Array.isArray(opts.onsets) ? opts.onsets    : [0, cycle];
+  const vis        = (opts.vis        != null) ? opts.vis        : 4;
+  const cellHeight = (opts.cellHeight != null) ? opts.cellHeight : 0.5;
+  const barX       = (opts.barX       != null) ? opts.barX       : 0.2;
+  const barDrawX   = (opts.barDrawX   != null) ? opts.barDrawX   : barX;
+  const bg         = opts.bg          || solid(0, 0, 0);
+  const hold        = Math.max(0, (opts.hold    != null) ? opts.hold    : 0);
+  const phaseOffset = (opts.phaseOffset != null) ? opts.phaseOffset : 0;
+  const revealPad   = (opts.revealPad != null) ? opts.revealPad : 1.5 / vis;
+  const timeFn = opts.timeFn || (() => {
+    try { if (typeof getTime === 'function') { const v = getTime(); if (isFinite(v)) return v; } } catch (e) {}
+    return 0;
+  });
+
+  const N = Math.max(1, onsets.length - 1);                  // frame count
+  const stripCells = (mode === 'uniform') ? N : cycle;
+  const scaleX = stripCells / vis;
+  const scaleY = cellHeight;
+  const barOffset = (barX - 0.5) / scaleX;                   // precomputed
+
+  // The bar is a thin vertical yellow line at canvas-x =
+  // barDrawX.  This is purely visual — the scroll math anchors
+  // off `barX` (the SCROLL ANCHOR), which determines where
+  // dudes actually land at note time.  shape(4).scale(10, 0.002)
+  // is a tall narrow rectangle; scrollX shifts its source so the
+  // white strip lands at canvas-x = barDrawX (source 0.5 → canvas
+  // 0.5 − scrollX, so scrollX = 0.5 − barDrawX).
+  const bar = solid(1, 1, 0)
+    .mask(shape(4).scale(10, 0.002).scrollX(0.5 - barDrawX));
+
+  // Pick a phase → targetSrcX function based on mode.  Both produce
+  // a source uv.x in roughly [0, 1] (with floats outside that range
+  // wrapping cleanly via GL_REPEAT on the strip).
+  const targetAtPhase = (mode === 'uniform')
+    ? ((phase) => {
+        // Find interval [onsets[i], onsets[i+1]] containing phase.
+        // Linear scan — N is typically O(10s).
+        let i = 0;
+        for (; i < N - 1; i++) {
+          if (phase < onsets[i + 1]) break;
+        }
+        const intervalDur = onsets[i + 1] - onsets[i];
+        const progress = intervalDur > 0
+          ? (phase - onsets[i]) / intervalDur
+          : 0;
+        // Pose i sits at cell center (i+0.5)/N at progress=0 and
+        // slides to (i+1.5)/N at progress=1.
+        return (i + 0.5 + progress) / N;
+      })
+    : ((phase) => phase / cycle);                            // 'rhythm'
+
+  return bg
+    .layer(
+      src(s0)
+        .scrollX(() => {
+          let raw = timeFn() - hold + phaseOffset;
+          if (!isFinite(raw)) raw = 0;
+          // Frame 0 lands on the bar at strudel-time `hold`
+          // (and every `cycle` strudel-time units after).
+          // `phaseOffset` nudges the whole parade left/right
+          // in beat-units if you need to dial out a one-cell
+          // off-by-one.
+          const phase = ((raw % cycle) + cycle) % cycle;
+          return targetAtPhase(phase) - 0.5 - barOffset;
+        }, 0)
+        .scale(1, scaleX, scaleY)
+        // Reveal mask: a rect cellHeight tall whose LEFT edge
+        // tracks the leading dude (frame 0)'s canvas position,
+        // offset leftward by `revealPad` so the dude is fully
+        // inside the reveal (not bisected by the curtain edge).
+        // Frame 0 lives at canvas-x = barX exactly at
+        // strudel-time `hold`; before then it sits (hold − t)/vis
+        // canvas units to its right (off-screen for sufficiently
+        // early t).  The mask spans [leftEdge, 1] on canvas —
+        // right edge pinned at canvas right — so the curtain
+        // literally follows the dude as he walks in.
+        //
+        // After frame 0 walks past canvas-x = 0 the dude formula
+        // would go negative; clamp `leftEdge` to [0, 1] so the
+        // mask locks at fully open (width 1, centered, same as
+        // `rect(1, cellHeight)`) for the rest of the run.
+        //
+        // scrollX `s` shifts source.x by `s` before the rect
+        // shader samples it, so the rect (centered at source 0.5)
+        // appears centered at canvas-x = 0.5 − s.  A right-
+        // anchored rect of width w has canvas center at 1 − w/2
+        // = (1 + leftEdge)/2, hence s = 0.5 − (1 + leftEdge)/2
+        // = −leftEdge/2.
+        .mask(rect(
+          () => {
+            const t = timeFn();
+            if (!isFinite(t)) return 0;
+            const f0x = barX + (hold - t) / vis;
+            const leftEdge = Math.max(0, Math.min(1, f0x - revealPad));
+            return 1 - leftEdge;
+          },
+          cellHeight
+        ).scrollX(() => {
+          const t = timeFn();
+          if (!isFinite(t)) return 0;
+          const f0x = barX + (hold - t) / vis;
+          const leftEdge = Math.max(0, Math.min(1, f0x - revealPad));
+          return -leftEdge / 2;
+        }))
+    )
+    .layer(bar);
+};
+
+// ─────────────────────────────────────────────────────
+// section: bbm
+// ─────────────────────────────────────────────────────
+// DANCE[default]: 16 frames over 15 beats
+const bbm_dance = (opts) => {
+  opts = opts || {};
+  const _mode = opts.mode || 'rhythm';
+  const _variants = {
+    'default': {
+      rhythm:  '/img/dance/arm-strip-bbm-default.png',
+      uniform: '/img/dance/arm-strip-uniform-bbm-default.png',
+      cycle:   15,
+      onsets:  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15],
+    }
+  };
+  const _variant = (opts.variant != null) ? ('' + opts.variant) : 'default';
+  const _data = _variants[_variant] || _variants['default'];
+  s0.initImage(_mode === 'uniform' ? _data.uniform : _data.rhythm);
+  return guitarHero(Object.assign({
+    cycle: _data.cycle,
+    onsets: _data.onsets,
+  }, opts));
+};
+
+// END AUTOGEN
+// ═══════════════════════════════════════════════════════════════════════
+
+
+// ── OPENING VISUALS ──────────────────────────────────
+// four cover images, each with its own `_scene()` fn.
+// bbm_scene layers the damned parade (bbm_dance) OVER the
+// Rubens painting, so we stash damned in s1 (bbm_dance
+// grabs s0 for its strip PNG).  the other three scenes are
+// image-only and use s0 for their image.
+//
+// `bbm_scene()` fires on load as the opening; call any
+// of the others from the REPL to swap the backdrop.
+window.transpose2 = window.transpose2 ?? 0;  // safe default for on-load
+
+// damned — Rubens with rotational modulation + hue drift,
+// dance parade scrolling on top.  Chaotic, infernal, with
+// dudes.
+const bbm_scene = () => {
+  s1.initImage('/img/damned.jpg');
+  const _ia = 2920 / 3750;
+  const _ca = (window.innerWidth || 1920) / (window.innerHeight || 1080);
+  const _sx = Math.min(1, _ia / _ca);
+  const _sy = Math.min(1, _ca / _ia);
+  const _bg = src(s1).scale(0.5, _sx, _sy)
+    .modulateRotate(osc(100, (transpose2+10)/100), (transpose2+1)/10)
+    .hue((-transpose2*2)/50);
+  bbm_dance({ bg: _bg, vis: 5, cellHeight: 0.35 }).out(o0);
+};
+
+// watchmen — halftone-comic pixel pulse + contrast punch.
+// Feels like a page zooming past your face; the pixelate
+// grid breathes with `transpose2`.
+const watchmen_scene = () => {
+  s0.initImage('/img/watchmen.jpg');
+  const _ia = 1280 / 1041;
+  const _ca = (window.innerWidth || 1920) / (window.innerHeight || 1080);
+  const _sx = Math.min(1, _ia / _ca);
+  const _sy = Math.min(1, _ca / _ia);
+  solid(0, 0, 0)
+    .layer(src(s0).scale(0.5, _sx, _sy)
+           .pixelate(osc((transpose2+3)/20, 0.1).range(80, 500),
+                     osc((transpose2+3)/20, 0.1).range(80, 500))
+           .contrast(1.2 + (transpose2+1)/25)
+           .colorama((transpose2+1)/60)
+          )
+    .out(o0);
+};
+
+// ignatius — slow bulging modulateScale + colorama.
+// The character is a fat literary grotesque; the frame
+// breathes in and out like a big man on a small chair.
+const ignatius_scene = () => {
+  s0.initImage('/img/ignatius.jpg');
+  const _ia = 2900 / 1860;
+  const _ca = (window.innerWidth || 1920) / (window.innerHeight || 1080);
+  const _sx = Math.min(1, _ia / _ca);
+  const _sy = Math.min(1, _ca / _ia);
+  solid(0, 0, 0)
+    .layer(src(s0).scale(0.5, _sx, _sy)
+           .modulateScale(osc((transpose2+2)/10, 0.05), (transpose2+1)/25)
+           .colorama((transpose2+1)/50)
+          )
+    .out(o0);
+};
+
+// storm — turbulent noise warp + slow y-scroll.
+// The image tears itself along a noise field and drifts
+// downward like weather bands crossing the sky.
+const storm_scene = () => {
+  s0.initImage('/img/storm.jpg');
+  const _ia = 1920 / 2386;
+  const _ca = (window.innerWidth || 1920) / (window.innerHeight || 1080);
+  const _sx = Math.min(1, _ia / _ca);
+  const _sy = Math.min(1, _ca / _ia);
+  solid(0, 0, 0)
+    .layer(src(s0).scale(0.5, _sx, _sy)
+           .modulate(noise((transpose2+3)/5, 0.1), (transpose2+1)/40)
+           .scrollY(0, (transpose2+1)/400)
+           .hue((transpose2)/40)
+          )
+    .out(o0);
+};
+
+bbm_scene();
+
+samples('github:sgossner/vcsl/master', { prebake: true });
+
+// ── 1. harpsichord_pluck — bright, decay-only, dotted-eighth
+// delay.  the workhorse for arpeggios and counterpoint runs.
+const harpsichord_pluck = pat => pat
+  .s('wt_steinway').loop(1).cut(1)
+  .attack(0.002).decay(0.22).sustain(0).release(0.18)
+  .lpf(4500).lpq(5)
+  .lpenv(2.5).lpa(0.001).lpd(0.15).lps(0).lpr(0.12)
+  .delay(0.28).delaytime(0.1875).delayfeedback(0.45)
+  .room(0.35).roomsize(8).gain(0.75);
+
+// ── 2. chamber_organ — slow attack, sustained, choir-of-organ
+// pipes.  layered wavetables + detune for the rank-of-pipes
+// chorusing.  great for chord beds.
+const chamber_organ = pat => stack(
+  pat.s('wt_symetric').detune(-0.10),
+  pat.s('wt_piano_2').detune(0.10),
+  pat.s('wt_flute').detune(0.0).gain(0.5),
+).loop(1).cut(2)
+ .attack(0.4).decay(0.3).sustain(0.95).release(1.0)
+ .lpf(2400).lpq(2)
+ .lpenv(1.0).lpa(0.3).lpd(0.3).lps(0.8).lpr(0.8)
+ .room(0.6).roomsize(14).gain(0.45);
+
+// ── 3. viol_lead — bowed-string-ish singing lead, slight
+// swell, perlin filter wobble = vibrato-shaped brightness.
+// detuned pair (no third copy — keeps the focus singing).
+const viol_lead = pat => stack(
+  pat.detune(-0.08),
+  pat.detune(0.08),
+).s('wt_violin').loop(1).cut(1)
+ .attack(0.06).decay(0.25).sustain(0.85).release(0.4)
+ .lpf(perlin.range(1400, 4200).slow(6))
+ .lpq(7).lpenv(2).lpa(0.04).lpd(0.3).lps(0.6).lpr(0.35)
+ .vib(5).vibmod(0.08)
+ .room(0.45).roomsize(10).gain(0.7);
+
+// ── 4. continuo_bass — figured-bass voice: harpsichord
+// bottom + sub layer for the dancefloor.  hard filter
+// envelope so the attack speaks, body sits warm under.
+const continuo_bass = pat => stack(
+  pat.s('wt_piano_1').detune(-0.05),
+  pat.s('wt_piano_1').detune(0.05),
+  pat.s('wt_symetric').note(pat.note ?? 'c2').gain(0.4),  // weight
+).loop(1).cut(3)
+ .attack(0.005).decay(0.4).sustain(0.8).release(0.18)
+ .lpf(850).lpq(8)
+ .lpenv(2.5).lpa(0.005).lpd(0.22).lps(0.4).lpr(0.18)
+ .gain(0.9);
+
+// ── 5. ricercar_stab — hollow vocal-formant short stab,
+// good for syncopated drop hits and call-and-response
+// motives.  pitches well from C3 up to C6.
+const ricercar_stab = pat => pat
+  .s('wt_oboe').loop(1).cut(1)
+  .attack(0.002).decay(0.09).sustain(0.25).release(0.07)
+  .lpf(5200).lpq(4)
+  .lpenv(1.3).lpa(0.001).lpd(0.07).lps(0.45).lpr(0.05)
+  .room(0.18).gain(0.75);
+
+// ── 6. cembalo_glass — bell-bright, long tail, sparser
+// than the pluck.  for ornaments / fills above the rest.
+const cembalo_glass = pat => pat
+  .s('wt_flute').loop(1).cut(4)
+  .attack(0.003).decay(0.5).sustain(0.1).release(0.6)
+  .lpf(6000).lpq(3)
+  .lpenv(2).lpa(0.001).lpd(0.4).lps(0.2).lpr(0.5)
+  .delay(0.4).delaytime(0.375).delayfeedback(0.55)
+  .room(0.55).roomsize(16).gain(0.55);
+
+// ═════════════════════════════════════════════════════
+//   AUDITION — uncomment one $: line at a time
+// ═════════════════════════════════════════════════════
+
+// $: note("<c5 eb5 g5 bb5 c6 bb5 g5 eb5>").fast(2).pipe(harpsichord_pluck)
+// $: note("<[c4,eb4,g4] [ab3,c4,eb4] [f3,ab3,c4] [g3,bb3,d4]>").pipe(chamber_organ)
+// $: note("<c5 eb5 g5 f5 ~ eb5 d5 c5>").pipe(viol_lead)
+// $: note("<c2 ab1 f1 g1>").pipe(continuo_bass)
+// $: note("c5 ~ eb5 g5 ~ c5 bb4 g4").fast(2).pipe(ricercar_stab)
+// $: note("<g6 ~ ~ eb6 ~ c6 ~ ~>").slow(2).pipe(cembalo_glass)
+
+// ═════════════════════════════════════════════════════
+//   QUARTETS  — drop-in voices for chamber-on-bass-drop
+//   ────────────────────────────────────────────────────
+//   each instrument = one wavetable + one detune layer +
+//   an aggressive lpenv.  stack four of them in the
+//   conventional voicing (high → low) and you've got a
+//   quartet that hits like a synth lead.
+//
+//   usage:
+//     stack(
+//       note("g5").pipe(flute),
+//       note("e5").pipe(oboe),
+//       note("c5").pipe(clarinet),
+//       note("c4").pipe(bassoon),
+//     )
+// ═════════════════════════════════════════════════════
+
+// ── WOODWIND QUARTET ─────────────────────────────────
+// soprano: bright, slight air.  good range G5–C7.
+const flute = pat => stack(
+  pat.detune(-0.06),
+  pat.detune( 0.06),
+).s('wt_flute').loop(1).cut(11)
+ .attack(0.008).decay(0.18).sustain(0.85).release(0.18)
+ .lpf(4800).lpq(9)
+ .lpenv(2.5).lpa(0.005).lpd(0.14).lps(0.55).lpr(0.15)
+ .gain(0.7);
+
+// alto: nasal, cutting.  good range D4–A5.
+const oboe = pat => stack(
+  pat.detune(-0.08),
+  pat.detune( 0.08),
+).s('wt_oboe').loop(1).cut(12)
+ .attack(0.006).decay(0.16).sustain(0.8).release(0.16)
+ .lpf(3800).lpq(11)
+ .lpenv(3).lpa(0.003).lpd(0.12).lps(0.5).lpr(0.14)
+ .gain(0.68);
+
+// tenor: hollow, woody (clarinet-ish via wt_symetric +
+// heavy LP w/ resonance).  good range E3–G5.
+const clarinet = pat => stack(
+  pat.detune(-0.07),
+  pat.detune( 0.07),
+).s('wt_symetric').loop(1).cut(13)
+ .attack(0.01).decay(0.2).sustain(0.85).release(0.2)
+ .lpf(2600).lpq(10)
+ .lpenv(2.5).lpa(0.006).lpd(0.16).lps(0.55).lpr(0.18)
+ .gain(0.72);
+
+// bass: gravelly, sub-feeling.  good range Bb1–Eb4.
+// the second copy an octave down adds the weight that
+// makes the drop hit — no sub-bass oscillator needed.
+const bassoon = pat => stack(
+  pat.detune(-0.05),
+  pat.detune( 0.05),
+  pat.note(p => p.sub(12)).gain(0.4),  // octave-below weight
+).s('wt_piano_1').loop(1).cut(14)
+ .attack(0.005).decay(0.25).sustain(0.75).release(0.18)
+ .lpf(1200).lpq(9)
+ .lpenv(3).lpa(0.003).lpd(0.2).lps(0.45).lpr(0.16)
+ .gain(0.85);
+
+// ── STRING QUARTET ───────────────────────────────────
+// all four use wt_violin; voicing comes from the lpf
+// (brighter on top, darker on bottom) and the cut groups.
+// each has a touch of vibrato (`vib`) so sustained
+// chords don't sit dead — but kept subtle so they don't
+// fight the drum machine.
+
+// vln1: high lead, brightest filter, slight vibrato.
+const vln1 = pat => stack(
+  pat.detune(-0.08),
+  pat.detune( 0.08),
+).s('wt_violin').loop(1).cut(21)
+ .attack(0.02).decay(0.22).sustain(0.85).release(0.3)
+ .lpf(4400).lpq(8)
+ .lpenv(2.5).lpa(0.015).lpd(0.18).lps(0.55).lpr(0.28)
+ .vib(5).vibmod(0.06)
+ .gain(0.7);
+
+// vln2: same wavetable, darker filter, sitting under vln1.
+const vln2 = pat => stack(
+  pat.detune(-0.08),
+  pat.detune( 0.08),
+).s('wt_violin').loop(1).cut(22)
+ .attack(0.02).decay(0.22).sustain(0.85).release(0.3)
+ .lpf(3200).lpq(7)
+ .lpenv(2.5).lpa(0.015).lpd(0.18).lps(0.55).lpr(0.28)
+ .vib(5).vibmod(0.06)
+ .gain(0.7);
+
+// viola: warmer/darker, slightly slower attack.
+const viola = pat => stack(
+  pat.detune(-0.07),
+  pat.detune( 0.07),
+).s('wt_violin').loop(1).cut(23)
+ .attack(0.025).decay(0.25).sustain(0.85).release(0.3)
+ .lpf(2200).lpq(7)
+ .lpenv(2.5).lpa(0.02).lpd(0.2).lps(0.55).lpr(0.28)
+ .vib(4.5).vibmod(0.05)
+ .gain(0.72);
+
+// cello: heavy low body + octave-below weight layer so
+// it bottoms the chord without needing a separate sub.
+const cello = pat => stack(
+  pat.detune(-0.06),
+  pat.detune( 0.06),
+  pat.note(p => p.sub(12)).s('wt_symetric').gain(0.45),
+).s('wt_violin').loop(1).cut(24)
+ .attack(0.02).decay(0.28).sustain(0.8).release(0.28)
+ .lpf(1400).lpq(8)
+ .lpenv(3).lpa(0.015).lpd(0.22).lps(0.5).lpr(0.26)
+ .vib(4).vibmod(0.04)
+ .gain(0.85);
+
+
+// ── STACCATO VARIANTS ────────────────────────────────
+// the recipe for "less legato": chop the ADSR + use
+// .legato(<1) so the note stops before the next step.
+//
+//   attack ≈ 0.003   pop in immediately
+//   decay  ≈ 0.08    fast drop to sustain
+//   sustain≈ 0.15    low — body doesn't really hold
+//   release≈ 0.05    tail dies before the next note
+//   .legato(0.4)     note plays 40% of step, then off
+//
+// pair the same trick with `.lpd` short + `.lpr` short
+// so the filter envelope mirrors the amplitude shape.
+
+// flute_stac — tongued / detached flute.  same wt_* as
+// `flute`, just chopped in time.
+const flute_stac = pat => stack(
+  pat.detune(-0.06),
+  pat.detune( 0.06),
+).s('wt_flute').loop(1).cut(11)
+ .attack(0.003).decay(0.08).sustain(0.15).release(0.05)
+ .lpf(4800).lpq(9)
+ .lpenv(2.5).lpa(0.003).lpd(0.06).lps(0.2).lpr(0.04)
+ .legato(0.45)
+ .gain(0.75);
+
+// pizz — pizzicato strings.  natural staccato voice;
+// near-zero sustain, decay-only body, fast release.
+const pizz = pat => stack(
+  pat.detune(-0.06),
+  pat.detune( 0.06),
+).s('wt_violin').loop(1).cut(25)
+ .attack(0.002).decay(0.18).sustain(0).release(0.06)
+ .lpf(3600).lpq(7)
+ .lpenv(3).lpa(0.001).lpd(0.14).lps(0).lpr(0.05)
+ .legato(0.5)
+ .gain(0.8);
+
+
+// ═════════════════════════════════════════════════════
+//   AUDITION QUARTETS — uncomment one $:
+// ═════════════════════════════════════════════════════
+
+// $: stack(
+//   note("<g5 ab5 bb5 c6>").pipe(flute),
+//   note("<eb5 f5 g5 ab5>").pipe(oboe),
+//   note("<c5 c5 d5 eb5>").pipe(clarinet),
+//   note("<c3 ab2 g2 f2>").pipe(bassoon),
+// )
+
+// $: stack(
+//   note("<g5 ab5 bb5 c6>").pipe(vln1),
+//   note("<eb5 f5 g5 ab5>").pipe(vln2),
+//   note("<c4 c4 d4 eb4>").pipe(viola),
+//   note("<c3 ab2 g2 f2>").pipe(cello),
+// )
+
+
+// ═════════════════════════════════════════════════════
+//   FULL ENSEMBLE  (c minor @ 120) — drop the //
+// ═════════════════════════════════════════════════════
+$: stack(
+  s("bd*4").gain(0.95),
+  s("~ cp ~ cp").gain(0.65),
+  s("hh*8").gain(0.35),
+
+  // string quartet riding the chord changes
+  note("<g5 ab5 bb5 c6>").pipe(vln1),
+  note("<eb5 f5 g5 ab5>").pipe(vln2),
+  note("<c4 c4 d4 eb4>").pipe(viola),
+  note("<c3 ab2 g2 f2>").pipe(cello),
+
+  // woodwinds stab the off-beats — gives the drop its hook
+  note("<~ g5 ~ ab5 ~ bb5 ~ c6>").fast(2).pipe(flute),
+  note("<~ eb5 ~ f5 ~ g5 ~ ab5>").fast(2).pipe(oboe),
+)

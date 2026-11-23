@@ -57,6 +57,14 @@
 
 (provide (all-defined-out) (for-syntax (all-defined-out)))
 
+;; Raw strudel, dropped straight into a section.  `(strudel "s(\"bd*4\")")`
+;; placed in an art-section becomes a pattern that plays whenever that
+;; section's scene is live -- it rides the section's `$: stack(…).gain`
+;; line alongside the realized voices, so muting/soloing the scene mutes
+;; it too.  The string is emitted verbatim; write any strudel expression
+;; (add `.slow(…)` yourself if you want it locked to the music's length).
+(define-art-object (strudel [code]))
+
 (define-for-syntax (sa . xs) (apply string-append (map ~a xs)))
 
 ;; --- coordinate access helpers ---------------------------------
@@ -185,8 +193,18 @@
      (cond
        [(null? notes) #f]
        [else
+        ;; Length runs to the block's true end, trailing rests included,
+        ;; so the loop strudel cycles on isn't a rest short.  Rests carry
+        ;; no event -- the gaps between and after the notes are silence --
+        ;; but they still take up time, so they count toward the length.
+        (define timed
+          (filter (λ (e) (syntax-parse e
+                           [({~literal note} _ _ _) #t]
+                           [({~literal music-rest} . _) #t]
+                           [_ #f]))
+                  inner-ctxt))
         (define len
-          (for/fold ([m 0]) ([n (in-list notes)])
+          (for/fold ([m 0]) ([n (in-list timed)])
             (with-handlers ([exn:fail? (λ _ m)])
               (max m (expr-interval-end n)))))
         (define len* (if (zero? len) 1 len))
@@ -355,16 +373,43 @@
 ;; (where N = new-cycle / cached-cycle).  Repainting is cheap (a
 ;; few hundred 2htdp/image place-image calls), so just always
 ;; redraw and overwrite.
-(define-for-syntax (render-section-strip! frames cycle mode disk-path)
+;; `dancers` is a list of per-dancer frame lists (one entry per voice
+;; that carries choreography in the section).  With one dancer this is
+;; the old single-strip behavior exactly; with several, the strip grows
+;; to N poses tall and each dancer rides its own full-height row, one
+;; above the other, sharing the same horizontal (time) layout.
+(define-for-syntax (render-section-strip! dancers cycle mode disk-path)
+  (define all-frames (append* dancers))
   (cond
-    [(null? frames) #f]
+    [(null? all-frames) #f]
     [else
-     (define strip-w
+     (define n (length dancers))
+     ;; 'uniform lays out one cell per DISTINCT onset, not per frame, so
+     ;; co-beat dancers land in the same cell instead of marching apart.
+     (define uniq-starts (sort (remove-duplicates (map car all-frames)) <))
+     (define start->idx
+       (for/hash ([s (in-list uniq-starts)] [i (in-naturals)]) (values s i)))
+     ;; Full-resolution size at POSE-SIZE px/beat, before any cap.
+     (define raw-w
        (case mode
-         [(rhythm)  (max 1 (exact-round (* cycle POSE-SIZE)))]
-         [(uniform) (* (length frames) POSE-SIZE)]
+         [(rhythm)  (* cycle POSE-SIZE)]
+         [(uniform) (* (length uniq-starts) POSE-SIZE)]
          [else (error 'render-section-strip! "unknown mode ~a" mode)]))
-     (define cy (exact->inexact (/ POSE-SIZE 2)))
+     ;; Dancers stack in rows: the strip is N poses tall.
+     (define raw-h (* n POSE-SIZE))
+     ;; A very long (or very tall) dance would ask for a bitmap wider
+     ;; than racket/draw can allocate ("drawing context is not ok").
+     ;; The JS scroll times off `cycle` (beats), not the texture's pixel
+     ;; size, so we can down-res the strip uniformly: scale px/beat and
+     ;; the dancers by the same `res`, which caps both dimensions while
+     ;; preserving aspect -- the on-screen dance is unchanged, just less
+     ;; sharp on huge strips.
+     (define MAX-STRIP 16384)
+     (define res (min 1.0 (/ MAX-STRIP (max 1 raw-w)) (/ MAX-STRIP (max 1 raw-h))))
+     (define ppb (* POSE-SIZE res))            ; pixels per beat
+     (define band (* POSE-SIZE res))           ; per-dancer row height
+     (define strip-w (max 1 (exact-round (* raw-w res))))
+     (define strip-h (max 1 (exact-round (* raw-h res))))
      ;; Wrap-padding offsets: every pose gets painted at its main
      ;; center pixel and ALSO at ±strip-w.  For poses comfortably
      ;; inside the strip, the ± copies fall fully off-canvas and
@@ -381,20 +426,25 @@
      ;; visible content there — but they're cheap, and emitting
      ;; them unconditionally keeps the code path uniform across
      ;; modes.
-     (define base (im:rectangle strip-w POSE-SIZE 'solid (im:color 0 0 0 0)))
+     (define base (im:rectangle strip-w strip-h 'solid (im:color 0 0 0 0)))
      (define final
-       (for/fold ([img base]) ([f (in-list frames)] [i (in-naturals)])
-         (match-define (list start _dur l r face) f)
-         (define pose-img (make-dancer l r face))
-         (define center-x
-           (case mode
-             [(rhythm)  (* start POSE-SIZE)]
-             [(uniform) (* (+ i 0.5) POSE-SIZE)]))
-         (for/fold ([img img]) ([dx (in-list (list 0 (- strip-w) strip-w))])
-           (im:place-image pose-img
-                           (exact->inexact (+ center-x dx))
-                           cy
-                           img))))
+       (for/fold ([img base]) ([dancer (in-list dancers)] [k (in-naturals)])
+         ;; dancer k occupies row k, centered in its band
+         (define row-cy (exact->inexact (* (+ k 0.5) band)))
+         (for/fold ([img img]) ([f (in-list dancer)])
+           (match-define (list start _dur l r face) f)
+           (define pose-img
+             (if (= res 1.0) (make-dancer l r face)
+                 (im:scale res (make-dancer l r face))))
+           (define center-x
+             (case mode
+               [(rhythm)  (* start ppb)]
+               [(uniform) (* (+ (hash-ref start->idx start) 0.5) ppb)]))
+           (for/fold ([img img]) ([dx (in-list (list 0 (- strip-w) strip-w))])
+             (im:place-image pose-img
+                             (exact->inexact (+ center-x dx))
+                             row-cy
+                             img)))))
      (im:save-image final (path->string disk-path))
      #t]))
 
@@ -467,13 +517,18 @@
                      [({~literal facing} _ _) #t]
                      [_ #f]))
             inner-ctxt))
-  (define facings-by-variant
+  ;; Facings are looked up PER VOICE (per dancer), not per variant: two
+  ;; dancers in one section share a variant but each carries its own
+  ;; `(facing …)` track, so a pose must read only its own dancer's
+  ;; facing -- otherwise dancer A's `right` pose grabs dancer B's `left`
+  ;; on the same beat.  A facing with no voice ("voice") is a shared
+  ;; fallback for a dancer that declares none of its own.
+  (define facings-by-voice
     (for/fold ([h (hash)]) ([f (in-list facings)])
-      (define v (expr-variant-sym f))
-      (hash-update h v (λ (xs) (cons f xs)) '())))
-  (define (facings-for variant)
-    (append (hash-ref facings-by-variant variant '())
-            (if variant (hash-ref facings-by-variant #f '()) '())))
+      (hash-update h (voice-id-for f) (λ (xs) (cons f xs)) '())))
+  (define (facings-for-voice vk)
+    (append (hash-ref facings-by-voice vk '())
+            (if (equal? vk "voice") '() (hash-ref facings-by-voice "voice" '()))))
   (define (parse-image-pose e)
     (syntax-parse e
       ;; both `ly-image` (lilypond's image art-object, what
@@ -508,17 +563,22 @@
       (cond
         [(or (not start) (not (real? start)) (infinite? start)) #f]
         [else
+         ;; The pose's voice names its dancer: two `(voice@ … (arm-diagram
+         ;; …))` tracks in one section are two dancers that share the
+         ;; strip.  Carried as a 6th field through to `section-strip`,
+         ;; which groups by it and draws each dancer side by side.
+         (define vkey (voice-id-for d))
          (define entry
            (cond
              [(parse-image-pose d)
-              => (λ (lrf) (list* start end lrf))]
+              => (λ (lrf) (append (list start end) lrf (list vkey)))]
              [else
               (syntax-parse d
                 [({~literal full-arm-diagram} l:number r:number f:id)
-                 (list start end (syntax-e #'l) (syntax-e #'r) (syntax-e #'f))]
+                 (list start end (syntax-e #'l) (syntax-e #'r) (syntax-e #'f) vkey)]
                 [({~literal arm-diagram} l:number r:number)
                  (list start end (syntax-e #'l) (syntax-e #'r)
-                       (facing-at (facings-for variant) start))])]))
+                       (facing-at (facings-for-voice vkey) start) vkey)])]))
          (cons variant entry)])))
   (define by-variant
     (for/fold ([h (hash)]) ([item (in-list (filter values raw))])
@@ -652,9 +712,13 @@
       "  const _variant = (opts.variant != null) ? ('' + opts.variant) : '" default-key "';\n"
       "  const _data = _variants[_variant] || _variants['" default-key "'];\n"
       "  s0.initImage(_mode === 'uniform' ? _data.uniform : _data.rhythm);\n"
+      ;; No phase nudge by default — 0 lands the dancer on the beat and
+      ;; feels right in practice.  Still overridable per call via
+      ;; `_dance({ phaseOffset: … })`.
       "  return guitarHero(Object.assign({\n"
       "    cycle: _data.cycle,\n"
       "    onsets: _data.onsets,\n"
+      "    phaseOffset: 0,\n"
       "  }, opts));\n"
       "};"))
 
@@ -896,6 +960,12 @@
     ;; scribble realizer's rule.
     (define path->bg (make-hash))
 
+    ;; section-id → raw strudel snippets authored in that section, in
+    ;; order.  Kept out of the section-bucket struct (like `path->bg`)
+    ;; so the snippets can be emitted as extra patterns in the section's
+    ;; play stack without threading a new field through `add!`.
+    (define sid->strudels (make-hash))
+
     (for ([e (current-ctxt)])
       (define path (section-path e))
       (define sid  (section-path->id path))
@@ -910,6 +980,10 @@
          (add! sid path section-bucket-images #f e)]
         [({~literal bg} c:str)
          (hash-set! path->bg path (syntax-e #'c))]
+        [({~literal strudel} code:str)
+         (bucket-for! sid path)   ; ensure the section exists / is ordered
+         (hash-update! sid->strudels sid
+                       (λ (xs) (append xs (list (syntax-e #'code)))) '())]
         [_ (void)]))
 
     (set! section-order (reverse section-order))
@@ -1375,21 +1449,33 @@ window.guitarHero = function guitarHero(opts) {
             (cond
               [(null? raw-frames) #f]
               [else
+               ;; each raw frame is (start dur l r face vkey); rescale
+               ;; time by divisions and keep the dancer key.
                (define frames
                  (for/list ([f (in-list raw-frames)])
                    (define start (/ (car f) divisions))
                    (define dur   (/ (cadr f) divisions))
-                   (list start dur (caddr f) (cadddr f) (list-ref f 4))))
+                   (list start dur (caddr f) (cadddr f) (list-ref f 4) (list-ref f 5))))
                (define cycle
                  (apply max (for/list ([f (in-list frames)])
                               (+ (car f) (cadr f)))))
-               (define onsets (map car frames))
+               ;; one onset per distinct beat (co-beat dancers collapse).
+               (define onsets (sort (remove-duplicates (map car frames)) <))
+               ;; split into one clean frame-list per dancer (voice),
+               ;; stable left-to-right by key; drop the key for drawing.
+               (define by-voice
+                 (for/fold ([h (hash)]) ([f (in-list frames)])
+                   (hash-update h (list-ref f 5)
+                                (λ (xs) (cons (take f 5) xs)) '())))
+               (define dancers
+                 (for/list ([vk (in-list (sort (hash-keys by-voice) string<?))])
+                   (sort (hash-ref by-voice vk) < #:key car)))
                (define suffix (if v (format "-~a" v) ""))
                (define rhythm-name  (format "arm-strip-~a~a.png" sid suffix))
                (define uniform-name (format "arm-strip-uniform-~a~a.png" sid suffix))
-               (render-section-strip! frames cycle 'rhythm
+               (render-section-strip! dancers cycle 'rhythm
                                       (build-path dance-dir-val rhythm-name))
-               (render-section-strip! frames cycle 'uniform
+               (render-section-strip! dancers cycle 'uniform
                                       (build-path dance-dir-val uniform-name))
                (define key (if v (symbol->string v) "_default"))
                (list key
@@ -1516,6 +1602,14 @@ window.guitarHero = function guitarHero(opts) {
              @sa{const @|sid|_@|v| = stack(@(string-join tcs ",\n  ")).slow(@(num->js slow-cycles))._punchcard();})
            "\n"))
 
+        ;; Raw strudel snippets authored in this section, each bound to
+        ;; `<sid>_x<i>` so the play line can stack them like a voice.
+        (define strudel-consts
+          (string-join
+           (for/list ([code (in-list (hash-ref sid->strudels sid '()))] [i (in-naturals)])
+             @sa{const @|sid|_x@|i| = @code;})
+           "\n"))
+
         ;; Gain knob starts muted (0); calling this section's
         ;; `_scene()` is what unmutes it.  Edit by hand to mix.
         (define gain-line @sa{let @|sid|_g = 0;})
@@ -1528,6 +1622,7 @@ window.guitarHero = function guitarHero(opts) {
         (apply string-append
                (list section-comment
                      (if (string=? voice-consts "") "" (string-append voice-consts "\n"))
+                     (if (string=? strudel-consts "") "" (string-append strudel-consts "\n"))
                      (if (string=? dance-js "") "" (string-append dance-js "\n"))
                      gain-line "\n"
                      scene-line "\n\n"))))
@@ -1550,17 +1645,22 @@ window.guitarHero = function guitarHero(opts) {
                (define b (hash-ref section-table sid))
                (define-values (v→tc _len)
                  (blocks->voice->tc (section-bucket-music b)))
+               ;; voices + any raw `(strudel …)` snippets share the
+               ;; section's one gain-gated `$:` line, so a scene mutes
+               ;; and unmutes them together.
+               (define args
+                 (append
+                  (for/list ([v (in-hash-keys v→tc)]) (format "~a_~a" sid v))
+                  (for/list ([i (in-range (length (hash-ref sid->strudels sid '())))])
+                    (format "~a_x~a" sid i))))
                (cond
-                 [(zero? (hash-count v→tc)) ""]
+                 [(null? args) ""]
                  [else
-                  (define music-args
-                    (string-join (for/list ([v (in-hash-keys v→tc)])
-                                   (format "~a_~a" sid v))
-                                 ", "))
                   ;; The dance no longer needs a `$:` line — the
                   ;; guitarHero overlay reads `getTime()*cps()` and
                   ;; animates itself once `<sid>_scene()` is called.
-                  (string-append @sa{$: stack(@music-args).gain(@|sid|_g)} "\n")])))))
+                  (string-append
+                   @sa{$: stack(@(string-join args ", ")).gain(@|sid|_g)} "\n")])))))
 
     (define hydra-block
       (string-append

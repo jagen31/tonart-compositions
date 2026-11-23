@@ -1,0 +1,8 @@
+@linebreak[]
+@(my-bnf
+  (list @nonterm{art-form}
+        @nonterm{object}
+        @nonterm{coord}
+        @BNF-seq-lines[
+          (list @BNF-seq[open @code{@"@"} @BNF-seq[open @kleenestar[@nonterm{coord}] close]
+                @BNF-seq[@kleenestar[@nonterm{art-form}] close]])]))

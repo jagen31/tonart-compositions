@@ -30,32 +30,8 @@
          hymn-number hymn-number->title hymn-number->score
          rebuild program program-title)
 
-;; Overrides the directory-name default the preview uses for the
-;; document title when this file is previewed on its own.
 (define program-title "PL Songbook")
-;; ===================================================================
-;; A little hymnal
-;; ===================================================================
-;;
-;; tonart's own `hymnal-table` (private/church/hymn.rkt) indexes tunes
-;; by name and carries only rhythm / ^s / meter.  That is the tune half
-;; of a hymnal and not the hymnal half: what a congregation actually
-;; looks up is a *number*, and what a hymnal prints next to it is the
-;; first line, the tune name in small caps, the meter, and the
-;; attributions.  Those are different things -- one tune serves many
-;; texts (ST. ANNE and NETTLETON each carry dozens) -- so number and
-;; text live here, and the tune column joins across to the music.
-;;
-;; Meter is the join key in real hymnbooks: any 8.7.8.7 D text can be
-;; sung to any 8.7.8.7 D tune, which is what the metrical index at the
-;; back of a hymnal is for.  Keeping `meter` on the row makes that
-;; index a `select` away.
 
-;; The tune is stored as `melody`: notes, ready to engrave.  Splitting
-;; it into rhythm and scale degrees only to glue them back with
-;; `(apply-rhythm) (^->note)` in the score rewriter bought nothing, and
-;; a tune loaded whole from MusicXML (`musicxml->tonart`) has no natural
-;; rhythm/degrees split to give.  One column, one representation.
 (define-art hymnal-header
   (@ [(table hymnal)]
      (column-names number title tune meter author composer season
@@ -67,25 +43,28 @@
                        (varchar 48) (varchar 48) (varchar 16)
                        (varchar) (varchar))))
 
-;; Reconstitute a tune stored as scale degrees + rhythm into notes:
-;; the four steps the score rewriter used to apply inline, now spliced
-;; into each melody cell right after its `-^s` and `-rhythm`.  A tune
-;; that is already notes (hymn 9) skips this.
-;;
-;; It has to be a *rewriter*: `define-art` evaluates `apply-rhythm` and
-;; `^->note` immediately, against `rebuild`'s own empty context, so as a
-;; plain art they would fire with no notes present.  As a rewriter they
-;; expand in place and run against whatever surrounds them.
+
 (define-art-rewriter rebuild
   (lambda (stx)
     #'(context (key d 0 major) (octave 5) (apply-rhythm) (^->note))))
 
-;; The hymns.  A tune stored as scale degrees + rhythm ends its melody
-;; cell with `(rebuild)`; a tune loaded whole from MusicXML (hymn 2)
-;; drops straight in as notes.
 (define-art hymnal-rows
   (@ [(table hymnal)]
-     (row (number 3)  (string "Come to FARM and hear our music")
+     (row (number 1)  (string "This is still PLDI")
+          (symbol |always with you|) (meter 7 7 7 7 D)
+          (string "John Wickerson, 2020")
+          (string "Wayne Carson, 1971")
+          (symbol general)
+          (music pldi-theme (dilate 1/2))
+          (music (lyrics "May" "be" "I" "won't" "be" "fly" "ing"
+                         "On" "an" "air" "bus" "three" "" "thir" "ty"
+                         "May" "be" "I" "won't" "be" "travel" "ling"
+                         "on" "a" "tube" "that's" "packed" "and" "dir" "ty."
+                         "but" "I'm" "here" "on" "my" "lap" "top"
+                         "and" "I" "found" "me" "some" "WI" "FI" "" ""
+                         "this" "is" "still" "P" "L" "D" "I"
+                         "this" "is" "still" "P" "L" "D" "I")))
+     (row (number 2)  (string "Come to FARM and hear our music")
           (symbol nettleton) (meter 8 7 8 7 D)
           (string "Jared Gentner, 2026")
           (string "Wyeth's Repository of Sacred Music, 1813")
@@ -104,22 +83,7 @@
                          "see" "our" "" "mind" "ex" "pan" "ding" "show!"
 
                          "Learn" "what's" "to" "nal," "try" "some" "dan" "ces"
-                         "on" "our" "farm," "your" "art" "will" "grow.")))
-
-     (row (number 2)  (string "This is still PLDI")
-          (symbol |always with you|) (meter 7 7 7 7 D)
-          (string "John Wickerson, 2020")
-          (string "Wayne Carson, 1971")
-          (symbol general)
-          (music pldi-theme (dilate 1/2))
-          (music (lyrics "May" "be" "I" "won't" "be" "fly" "ing"
-                         "On" "an" "air" "bus" "three" "" "thir" "ty"
-                         "May" "be" "I" "won't" "be" "travel" "ling"
-                         "on" "a" "tube" "that's" "packed" "and" "dir" "ty."
-                         "but" "I'm" "here" "on" "my" "lap" "top"
-                         "and" "I" "found" "me" "some" "WI" "FI" "" ""
-                         "this" "is" "still" "P" "L" "D" "I"
-                         "this" "is" "still" "P" "L" "D" "I")))))
+                         "on" "our" "farm," "your" "art" "will" "grow.")))))
 
 (define-art hymnal hymnal-header hymnal-rows)
 
@@ -270,7 +234,7 @@
 (define-art program
   hymnal
   (@ [(art-section Hymnal)]
-     (ix-- (hymn-number 3) (hymn-number 2)))
+     (ix-- (hymn-number 1) (hymn-number 2)))
   (hymn-number->score)
   (key d 0 major)
   (inline-music-seq)

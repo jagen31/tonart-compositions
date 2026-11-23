@@ -82,6 +82,25 @@
         [(> (car a) (car b)) #f]
         [else (index<? (cdr a) (cdr b))]))
 
+;; art-program carries either a bare sub-program (used by every
+;; realizer) or per-realizer tagged clauses `(scribble …) (chuck …)
+;; (strudel …)`.  Return the list of program exprs this realizer should
+;; render for `tag`, or #f to skip (a tagged art-program that names no
+;; clause for this realizer).  The chuck / strudel realizers carry their
+;; own copies of this.
+(define-for-syntax (art-program-realizer-tag? c)
+  (syntax-parse c
+    [(t:id _ ...) (and (memq (syntax-e #'t) '(scribble chuck strudel)) #t)]
+    [_ #f]))
+(define-for-syntax (pick-program clauses tag)
+  (cond
+    [(ormap art-program-realizer-tag? clauses)
+     (for/or ([c (in-list clauses)])
+       (syntax-parse c
+         [(t:id p ...) #:when (eq? (syntax-e #'t) tag) (syntax->list #'(p ...))]
+         [_ #f]))]
+    [else clauses]))
+
 ;; runtime path to the compact-layout LaTeX add-on.  attached to the
 ;; document title's style as a `tex-addition` when #:compact? is true.
 (define-runtime-path compact-tex "compact.tex")
@@ -106,6 +125,7 @@
 ;; redact.tex: defines `\TonartRedact{text}` for the redact art
 ;; object — a tight black bar the width/height of `text`.
 (define-runtime-path redact-tex "redact.tex")
+(define-runtime-path rule-tex "rule.tex")
 
 ;; Inline element style for a `(redact "...")` art object: a black
 ;; bar of the same width and height as the contained text, in both
@@ -122,6 +142,17 @@
 
 (define compact-style
   (make-style #f (list (tex-addition compact-tex))))
+
+;; A standalone paragraph that renders as a thick full-width black
+;; rule.  In PDF the "TonartRule" style-name expands to the \TonartRule
+;; command (rule.tex); in the preview pane the empty content carries no
+;; spans, so the renderer keys off the style name to draw a heavy line
+;; (see render-paragraph in ../../drracket-realizer-preview/scribble-preview.rkt).
+;; Used to bracket an embedded `art-program` above and below.
+(define rule-style
+  (make-style "TonartRule"
+              (list (tex-addition rule-tex)
+                    (attributes '((style . "border-top:3px solid #000;"))))))
 
 (define two-col-doc-style
   (make-style #f (list (tex-addition two-col-tex))))
@@ -346,6 +377,17 @@
 ;; realizers (chuck, strudel) don't match either object and skip it.
 (define-art-object (art-slide [code]))
 (define-art-object (art-slideshow [code]))
+
+;; `(art-program <program> …)` — embed a whole other program inside this
+;; one.  The argument is any art that realizes as a program (typically a
+;; `define-art` var like `dances:program-scribble`); the realizer renders
+;; it with its own nested scribble pass and splices the result in, so the
+;; embedded programme's sections, scores and scripts appear inline as a
+;; self-contained unit rather than being merged into this program's
+;; context.  It carries no title of its own — its sections nest one level
+;; below the section it sits in.  Non-visual realizers (chuck, strudel)
+;; don't match it and skip it.
+(define-art-object (art-program [prog]))
 
 ;; Inline redaction marker for use inside a `line` or
 ;; `stage-direction` body, e.g.
@@ -1204,6 +1246,35 @@
             #`(splice
                (list #,@(for/list ([p (in-list pngs)])
                           #`(centered (scr-image #,p #:scale #,scale)))))]
+           [({~literal art-program} clause ...)
+            ;; embed a whole sub-program: realize this realizer's own
+            ;; variant of it (the printable `-scribble` one) with its own
+            ;; scribble pass — no title of its own, and its sections
+            ;; demoted so they nest one level below the section this
+            ;; resource lives in — then splice the result in, bracketed
+            ;; by a thick rule above and below so it reads as a set-apart
+            ;; unit.  The nested realize keeps its OWN score-PNG counter
+            ;; starting at 0, so it must write to its own subdirectory or
+            ;; its `music-0` would clobber ours; `embed-n` (a reserved
+            ;; index) makes that dir unique even with several embeds.
+            (define picked (pick-program (syntax->list #'(clause ...)) 'scribble))
+            (cond
+              [(not picked) #'(splice (list))]
+              [else
+               (define d (art-section-depth expr))
+               (define embed-n (next-music-index!))
+               #`(splice
+                  (list
+                   (para #:style rule-style "")
+                   (realize (scribble-realizer
+                             #:emit-title? #f
+                             #:music-dir #,(format "~a/embed-~a" dir-val embed-n)
+                             #:section-depth #,(+ section-depth-val d)
+                             #:compact? #,compact-val
+                             #:numbered? #,numbered-val
+                             #:columns #,columns-val)
+                            #,@picked)
+                   (para #:style rule-style "")))])]
            [({~literal script} inner ...)
             ;; gather the line/direction art-objects inside
             ;; this script block.  each one becomes a single

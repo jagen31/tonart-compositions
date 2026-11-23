@@ -1,0 +1,18 @@
+\version "2.24.0"
+\score {
+  <<
+  \new Staff = "one" \with { instrumentName = "one" } {
+    <<
+    \new Voice = "one" {
+      \clef treble
+      \key e \minor
+      \time 6/8
+      \partial 4.
+      e'4 fis'8 g'8 e'8 e'8 b'8 e'8 e'8 g'8 e'8 e'8 b'8 a'8 g'8 fis'8 d'8 d'8 a'8 d'8 d'8 d''8 cis''8 d''8 a'8 g'8 fis'8 g'8 e'8 e'8 b'8 e'8 e'8 g'8 e'8 e'8 b'4 cis''8 d''8 cis''8 d''8 a'8 g'8 fis'8 g'8 e'8 e'8 e'4
+    }
+    >>
+  }
+  >>
+  \layout { }
+  \midi { }
+}

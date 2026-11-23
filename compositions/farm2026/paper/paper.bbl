@@ -1,0 +1,170 @@
+%%% -*-BibTeX-*-
+%%% Do NOT edit. File created by BibTeX with style
+%%% ACM-Reference-Format-Journals [18-Jan-2012].
+
+\begin{thebibliography}{10}
+
+%%% ====================================================================
+%%% NOTE TO THE USER: you can override these defaults by providing
+%%% customized versions of any of these macros before the \bibliography
+%%% command.  Each of them MUST provide its own final punctuation,
+%%% except for \shownote{} and \showURL{}.  The latter two
+%%% do not use final punctuation, in order to avoid confusing it with
+%%% the Web address.
+%%%
+%%% To suppress output of a particular field, define its macro to expand
+%%% to an empty string, or better, \unskip, like this:
+%%%
+%%% \newcommand{\showURL}[1]{\unskip}   % LaTeX syntax
+%%%
+%%% \def \showURL #1{\unskip}           % plain TeX syntax
+%%%
+%%% ====================================================================
+
+\ifx \showCODEN    \undefined \def \showCODEN     #1{\unskip}     \fi
+\ifx \showISBNx    \undefined \def \showISBNx     #1{\unskip}     \fi
+\ifx \showISBNxiii \undefined \def \showISBNxiii  #1{\unskip}     \fi
+\ifx \showISSN     \undefined \def \showISSN      #1{\unskip}     \fi
+\ifx \showLCCN     \undefined \def \showLCCN      #1{\unskip}     \fi
+\ifx \shownote     \undefined \def \shownote      #1{#1}          \fi
+\ifx \showarticletitle \undefined \def \showarticletitle #1{#1}   \fi
+\ifx \showURL      \undefined \def \showURL       {\relax}        \fi
+% The following commands are used for tagged output and should be
+% invisible to TeX
+\providecommand\bibfield[2]{#2}
+\providecommand\bibinfo[2]{#2}
+\providecommand\natexlab[1]{#1}
+\providecommand\showeprint[2][]{arXiv:#2}
+
+\bibitem[Andersen et~al\mbox{.}(2020)]%
+        {visual-2020}
+\bibfield{author}{\bibinfo{person}{Leif Andersen}, \bibinfo{person}{Michael
+  Ballantyne}, {and} \bibinfo{person}{Matthias Felleisen}.}
+  \bibinfo{year}{2020}\natexlab{}.
+\newblock \showarticletitle{Adding Interactive Visual Syntax to Textual Code}.
+\newblock \bibinfo{journal}{\emph{Proceedings of the ACM on Programming
+  Languages}} \bibinfo{volume}{4}, \bibinfo{number}{OOPSLA}
+  (\bibinfo{year}{2020}), \bibinfo{pages}{1--28}.
+\newblock
+\href{https://doi.org/10.1145/3428290}{doi:\nolinkurl{10.1145/3428290}}
+
+
+\bibitem[Felleisen et~al\mbox{.}(2009)]%
+        {redex-pldi-2002}
+\bibfield{author}{\bibinfo{person}{Matthias Felleisen},
+  \bibinfo{person}{Robert~Bruce Findler}, {and} \bibinfo{person}{Matthew
+  Flatt}.} \bibinfo{year}{2009}\natexlab{}.
+\newblock \bibinfo{booktitle}{\emph{Semantics Engineering with {PLT} Redex}}.
+\newblock \bibinfo{publisher}{MIT Press}.
+\newblock
+\urldef\tempurl%
+\url{https://redex.racket-lang.org/}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Flatt(2002)]%
+        {ywiw-icfp-2002}
+\bibfield{author}{\bibinfo{person}{Matthew Flatt}.}
+  \bibinfo{year}{2002}\natexlab{}.
+\newblock \showarticletitle{Composable and Compilable Macros: You Want it
+  When?}. In \bibinfo{booktitle}{\emph{Proceedings of the Seventh ACM SIGPLAN
+  International Conference on Functional Programming}}
+  \emph{(\bibinfo{series}{ICFP '02})}. \bibinfo{publisher}{ACM},
+  \bibinfo{pages}{72--83}.
+\newblock
+\href{https://doi.org/10.1145/581478.581486}{doi:\nolinkurl{10.1145/581478.581486}}
+
+
+\bibitem[Flatt et~al\mbox{.}(2009)]%
+        {scribble-icfp-2009}
+\bibfield{author}{\bibinfo{person}{Matthew Flatt}, \bibinfo{person}{Eli
+  Barzilay}, {and} \bibinfo{person}{Robert~Bruce Findler}.}
+  \bibinfo{year}{2009}\natexlab{}.
+\newblock \showarticletitle{Scribble: Closing the Book on Ad Hoc Documentation
+  Tools}. In \bibinfo{booktitle}{\emph{Proceedings of the 14th ACM SIGPLAN
+  International Conference on Functional Programming}}
+  \emph{(\bibinfo{series}{ICFP '09})}. \bibinfo{publisher}{ACM},
+  \bibinfo{pages}{109--120}.
+\newblock
+\href{https://doi.org/10.1145/1596550.1596569}{doi:\nolinkurl{10.1145/1596550.1596569}}
+
+
+\bibitem[Gentner(2024)]%
+        {tonart-farm-2024}
+\bibfield{author}{\bibinfo{person}{Jared Gentner}.}
+  \bibinfo{year}{2024}\natexlab{}.
+\newblock \showarticletitle{Demo: Composable Compositions with Tonart}. In
+  \bibinfo{booktitle}{\emph{Proceedings of the 12th ACM SIGPLAN International
+  Workshop on Functional Art, Music, Modelling, and Design}}
+  \emph{(\bibinfo{series}{FARM '24})}. \bibinfo{publisher}{ACM},
+  \bibinfo{pages}{42--44}.
+\newblock
+\href{https://doi.org/10.1145/3677996.3678294}{doi:\nolinkurl{10.1145/3677996.3678294}}
+
+
+\bibitem[Gentner(2025)]%
+        {tonart-farm-2025}
+\bibfield{author}{\bibinfo{person}{Jared Gentner}.}
+  \bibinfo{year}{2025}\natexlab{}.
+\newblock \showarticletitle{Demo: How to Score in the Art Racket}. In
+  \bibinfo{booktitle}{\emph{Proceedings of the 13th ACM SIGPLAN International
+  Workshop on Functional Art, Music, Modelling, and Design}}
+  \emph{(\bibinfo{series}{FARM '25})}. \bibinfo{publisher}{ACM}.
+\newblock
+\href{https://doi.org/10.1145/3759162.3759648}{doi:\nolinkurl{10.1145/3759162.3759648}}
+
+
+\bibitem[Good(2001)]%
+        {musicxml-2001}
+\bibfield{author}{\bibinfo{person}{Michael Good}.}
+  \bibinfo{year}{2001}\natexlab{}.
+\newblock \showarticletitle{{MusicXML}: An Internet-Friendly Format for
+  Notation Interchange}. In \bibinfo{booktitle}{\emph{Proceedings of the XML
+  2001 Conference}}.
+\newblock
+\urldef\tempurl%
+\url{https://www.musicxml.com/for-developers/}
+\showURL{%
+\tempurl}
+
+
+\bibitem[Hempel et~al\mbox{.}(2019)]%
+        {sketch-2019}
+\bibfield{author}{\bibinfo{person}{Brian Hempel}, \bibinfo{person}{Justin
+  Lubin}, {and} \bibinfo{person}{Ravi Chugh}.} \bibinfo{year}{2019}\natexlab{}.
+\newblock \showarticletitle{Sketch-n-Sketch: Output-Directed Programming for
+  {SVG}}. In \bibinfo{booktitle}{\emph{Proceedings of the 32nd Annual ACM
+  Symposium on User Interface Software and Technology}}
+  \emph{(\bibinfo{series}{UIST '19})}. \bibinfo{publisher}{ACM},
+  \bibinfo{pages}{281--292}.
+\newblock
+\href{https://doi.org/10.1145/3332165.3347925}{doi:\nolinkurl{10.1145/3332165.3347925}}
+
+
+\bibitem[Iverson(1980)]%
+        {apl-notation-1980}
+\bibfield{author}{\bibinfo{person}{Kenneth~E. Iverson}.}
+  \bibinfo{year}{1980}\natexlab{}.
+\newblock \showarticletitle{Notation as a Tool of Thought}.
+\newblock \bibinfo{journal}{\emph{Commun. ACM}} \bibinfo{volume}{23},
+  \bibinfo{number}{8} (\bibinfo{year}{1980}), \bibinfo{pages}{444--465}.
+\newblock
+\href{https://doi.org/10.1145/358896.358899}{doi:\nolinkurl{10.1145/358896.358899}}
+
+
+\bibitem[Nienhuys and Nieuwenhuizen(2003)]%
+        {lilypond-icmc-2003}
+\bibfield{author}{\bibinfo{person}{Han-Wen Nienhuys} {and} \bibinfo{person}{Jan
+  Nieuwenhuizen}.} \bibinfo{year}{2003}\natexlab{}.
+\newblock \showarticletitle{{LilyPond}, a system for automated music
+  engraving}. In \bibinfo{booktitle}{\emph{Proceedings of the XIV Colloquium on
+  Musical Informatics}}. \bibinfo{pages}{167--172}.
+\newblock
+\urldef\tempurl%
+\url{https://lilypond.org/}
+\showURL{%
+\tempurl}
+
+
+\end{thebibliography}

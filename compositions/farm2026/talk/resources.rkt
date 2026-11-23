@@ -25,6 +25,7 @@
          (except-in "../../scribble/scribble.rkt" insert)
          "prelude.rkt"
          "talk-deck.rkt"
+         (prefix-in dances: "dances.rkt")
          ;; `select` collides with tonart's and `row` with the seq
          ;; combinator, so take only the table vocabulary used here.
          (only-in datenart table column-names column-art-types
@@ -56,7 +57,16 @@
      (row (symbol slides)
           (string "The Tasteful Embedded Slideshow")
           (string "Jared Gentner")
-          talk-deck)))
+          talk-deck)
+     (row (symbol dances)
+          (string "4 Dances for FARM")
+          (string "Jared Gentner")
+          ;; Per-realizer variants: scribble prints it (with dancer
+          ;; poses), chuck / strudel perform it (channels / instruments
+          ;; live on those variants, not the printed one).
+          (art-program (scribble dances:program-scribble)
+                       (chuck    dances:program-chuck)
+                       (strudel  dances:program-strudel)))))
 
 (define-art resources resource-header resource-rows)
 

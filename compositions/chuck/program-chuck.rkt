@@ -38,7 +38,7 @@
          ;; marks silently never fire, redacted fragments drop out of the
          ;; spoken line, and slides never reach the player.
          (only-in "../scribble/scribble.rkt" art-title redact
-                  art-slide art-slideshow)
+                  art-slide art-slideshow art-program)
          (for-syntax syntax/parse racket/list racket/string racket/format
                      (only-in art/private/core get-id-ctxt context-ref)
                      art/coordinate/index))
@@ -58,6 +58,16 @@
   (define (note? e)
     (syntax-parse e [({~literal note} _ _ _) #t] [_ #f]))
 
+  ;; A rest occupies time just like a note, so anything with a duration
+  ;; counts toward how long a block runs.  Without this a block that ends
+  ;; on a rest (a trailing 16th, a whole-bar rest) is cut off at its last
+  ;; *note*, and a loop over it comes back early.
+  (define (timed? e)
+    (syntax-parse e
+      [({~literal note} _ _ _) #t]
+      [({~literal music-rest} _ ...) #t]
+      [_ #f]))
+
   (define (safe-interval-end e)
     (with-handlers ([exn:fail? (λ _ 0)]) (expr-interval-end e)))
 
@@ -69,10 +79,11 @@
     (or (and d (syntax-parse d [({~literal divisions} n:number) (syntax-e #'n)] [_ #f]))
         1))
 
-  ;; How long a block is in its own context units.
+  ;; How long a block is in its own context units -- to its true end,
+  ;; trailing rests included.
   (define (block-units inner)
-    (define notes (filter note? inner))
-    (max 1 (for/fold ([m 0]) ([n (in-list notes)]) (max m (safe-interval-end n)))))
+    (define timed (filter timed? inner))
+    (max 1 (for/fold ([m 0]) ([n (in-list timed)]) (max m (safe-interval-end n)))))
 
   ;; Seconds per context unit.  A unit is 1/divisions of a quarter, and
   ;; a quarter is 60/tempo seconds.  Kept exact so `dilate` gets a
@@ -219,7 +230,25 @@
 
   (define (index-key e)
     (define ix (expr-index e))
-    (if (null? ix) (list +inf.0) ix)))
+    (if (null? ix) (list +inf.0) ix))
+
+  ;; art-program carries either a bare sub-program (used by every
+  ;; realizer) or per-realizer tagged clauses `(scribble …) (chuck …)
+  ;; (strudel …)`.  Return the list of program exprs this realizer
+  ;; should perform for `tag`, or #f to skip (a tagged art-program that
+  ;; names no clause for this realizer).
+  (define (realizer-tag? c)
+    (syntax-parse c
+      [(t:id _ ...) (and (memq (syntax-e #'t) '(scribble chuck strudel)) #t)]
+      [_ #f]))
+  (define (pick-program clauses tag)
+    (cond
+      [(ormap realizer-tag? clauses)
+       (for/or ([c (in-list clauses)])
+         (syntax-parse c
+           [(t:id p ...) #:when (eq? (syntax-e #'t) tag) (syntax->list #'(p ...))]
+           [_ #f]))]
+      [else clauses])))
 
 (define-art-realizer program-chuck-realizer
   (λ (stx)
@@ -232,6 +261,9 @@
        (define out-val (syntax-e #'out))
        (define vol-val (syntax-e #'vol))
        (define ambient (ambient-decls))
+       ;; Each entry is `(list kind stx)`: 'one for a single event, 'many
+       ;; for a sub-program whose stx evaluates to a whole event list to
+       ;; splice in (an embedded `art-program`), keeping the timeline flat.
        (define events
          (for/fold ([acc '()] #:result (reverse acc))
                    ([e (in-list (sort (current-ctxt) index<? #:key index-key))])
@@ -244,13 +276,14 @@
                  (define spu (seconds-per-unit inner* tempo-val))
                  (define secs (exact->inexact (* (block-units inner*) spu)))
                  (cons
-                  #`(list 'music
+                  (list 'one
+                   #`(list 'music
                           (realize (music-chuck-realizer)
                                    #,@ambient
                                    inner ...
                                    #,@(conversion-chain out-val inner* spu vol-val)
                                    (d/dt))
-                          #,secs)
+                          #,secs))
                   acc)])]
 
              [({~literal script} inner ...)
@@ -261,14 +294,28 @@
                    (define t (frags->text (syntax->list #'(frag ...))))
                    (if (string=? t "")
                        acc
-                       (cons #`(list 'speak
+                       (cons (list 'one
+                              #`(list 'speak
                                      #,(string-upcase (symbol->string (syntax-e #'ch)))
-                                     #,t)
+                                     #,t))
                              acc))]
                   [({~literal stage-direction} frag ...)
                    (define t (frags->text (syntax->list #'(frag ...))))
-                   (if (string=? t "") acc (cons #`(list 'direct #,t) acc))]
+                   (if (string=? t "") acc (cons (list 'one #`(list 'direct #,t)) acc))]
                   [_ acc]))]
+
+             ;; Embedded programme: perform this realizer's own variant of
+             ;; it (channels live on `-chuck`, not the printed `-scribble`)
+             ;; and splice its events into the flat timeline.
+             [({~literal art-program} clause ...)
+              (define picked (pick-program (syntax->list #'(clause ...)) 'chuck))
+              (if picked
+                  (cons (list 'many
+                         #`(realize (program-chuck-realizer
+                                     #:tempo #,tempo-val #:out #,out-val #:volume #,vol-val)
+                                    #,@picked))
+                        acc)
+                  acc)]
 
              ;; A slide reaches the player as its `#lang slideshow`
              ;; module body -- a list of datums the player writes to a
@@ -277,13 +324,18 @@
              ;; `art-slideshow` is already a module body.
              [({~literal art-slide} inner ...)
               (define content (map syntax->datum (syntax->list #'(inner ...))))
-              (cons #`(list 'slide (quote #,(list (cons 'slide content)))) acc)]
+              (cons (list 'one #`(list 'slide (quote #,(list (cons 'slide content))))) acc)]
              [({~literal art-slideshow} inner ...)
               (define body (slideshow-module-body
                             (map syntax->datum (syntax->list #'(inner ...)))))
-              (cons #`(list 'slide (quote #,body)) acc)]
+              (cons (list 'one #`(list 'slide (quote #,body))) acc)]
 
              [_
               (define t (title-of e))
-              (if t (cons #`(list 'mark #,t) acc) acc)])))
-       #`(list #,@events)])))
+              (if t (cons (list 'one #`(list 'mark #,t)) acc) acc)])))
+       ;; Splice: 'one entries become a singleton list, 'many entries are
+       ;; already event lists; `append` flattens them into one timeline.
+       #`(append #,@(for/list ([entry (in-list events)])
+                      (if (eq? (car entry) 'one)
+                          #`(list #,(cadr entry))
+                          (cadr entry))))])))
