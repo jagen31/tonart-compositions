@@ -12,3 +12,5 @@ doc/
 **/sfz/*
 
 .DS_Store
+# realizer temp files
+realizer-player*.rkt
